@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Names Randomiser</title>
+<style>
+  :root { --bg:#f4f3fb; --card:#fff; --text:#1d1b2e; --muted:#6b6885; --line:#e2e0f0; --accent:#5b45e0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14131f; --card:#1f1d2e; --text:#f1f0fa; --muted:#a3a0bd; --line:#35324a; --accent:#7d6bf2; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 16px; background:var(--bg); color:var(--text); font:16px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:520px; margin:0 auto; }
+  h1 { text-align:center; margin:0 0 24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+  #result { min-height:2.6em; display:flex; align-items:center; justify-content:center; font-size:2rem; font-weight:700; text-align:center; overflow-wrap:anywhere; color:var(--muted); }
+  #result.winner { color:var(--accent); }
+  .wheel { position:relative; width:100%; max-width:340px; margin:0 auto 8px; }
+  .wheel canvas { display:block; width:100%; aspect-ratio:1; }
+  .wheel::after { content:""; position:absolute; top:-4px; left:50%; transform:translateX(-50%); border-left:14px solid transparent; border-right:14px solid transparent; border-top:28px solid var(--text); }
+  button { font:inherit; cursor:pointer; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); padding:8px 14px; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  #pick { width:100%; padding:14px; font-size:1.15rem; margin:12px 0; }
+  label { color:var(--muted); font-size:.95rem; }
+  textarea { width:100%; font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); resize:vertical; margin:6px 0 10px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  h2 { font-size:1.1rem; margin:0; }
+  ul { list-style:none; padding:0; margin:12px 0 0; }
+  li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  li button { padding:2px 10px; color:var(--muted); }
+  .empty { color:var(--muted); margin:12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎲 Names Randomiser</h1>
+
+  <section>
+    <div class="wheel"><canvas id="wheel" width="680" height="680" aria-hidden="true"></canvas></div>
+    <div id="result" aria-live="polite">Who will it be?</div>
+    <button id="pick" class="primary">Pick a random person</button>
+    <label><input type="checkbox" id="removeWinner"> Remove the winner from the list after each pick</label>
+  </section>
+
+  <section>
+    <form id="addForm">
+      <label for="names">Add names (one per line, or separated by commas)</label>
+      <textarea id="names" rows="3" placeholder="Alex, Sam, Jordan"></textarea>
+      <button class="primary">Add to list</button>
+    </form>
+  </section>
+
+  <section>
+    <div class="row">
+      <h2>People (<span id="count">0</span>)</h2>
+      <button id="clear">Clear all</button>
+    </div>
+    <ul id="list"></ul>
+    <p class="empty" id="empty">No one here yet. Add some names above.</p>
+  </section>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const KEY = "names-randomiser";
+  let people = [];
+  let spinning = false;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (Array.isArray(saved)) people = saved;
+  } catch {}
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(people)); } catch {}
+  }
+
+  const COLORS = ["#5b45e0", "#e0457b", "#d97706", "#0f9d76", "#2575d0", "#9b3fc4"];
+  let rotation = 0;
+
+  function drawWheel() {
+    const ctx = $("wheel").getContext("2d");
+    const c = 340, r = 332, n = people.length;
+    const slice = 2 * Math.PI / (n || 1);
+    ctx.clearRect(0, 0, 2 * c, 2 * c);
+
+    if (n === 0) {
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, 2 * Math.PI);
+      ctx.fillStyle = "#8884";
+      ctx.fill();
+    }
+
+    const size = Math.max(11, Math.min(32, r * slice * 0.4));
+    people.forEach((name, i) => {
+      const start = rotation - Math.PI / 2 + i * slice;
+      let color = i % COLORS.length;
+      if (i === n - 1 && n > 1 && color === 0) color = 2; // avoid two matching neighbours
+
+      ctx.beginPath();
+      ctx.moveTo(c, c);
+      ctx.arc(c, c, r, start, start + slice);
+      ctx.fillStyle = COLORS[color];
+      ctx.fill();
+
+      if (n > 60) return; // too many people for labels to be readable
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(start + slice / 2);
+      ctx.fillStyle = "#fff";
+      ctx.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      let label = name;
+      while (label.length > 1 && ctx.measureText(label).width > r - 90) {
+        label = label.replace(/.…?$/u, "…");
+        if (label === "…") break;
+      }
+      ctx.fillText(label, r - 20, 0);
+      ctx.restore();
+    });
+
+    ctx.beginPath();
+    ctx.arc(c, c, 36, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+  }
+
+  // keepWheel leaves the wheel as it is, so a removed winner stays under the pointer.
+  function render(keepWheel) {
+    if (!keepWheel) drawWheel();
+    $("list").replaceChildren(...people.map((name, i) => {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      span.textContent = name;
+      const del = document.createElement("button");
+      del.textContent = "✕";
+      del.setAttribute("aria-label", "Remove " + name);
+      del.disabled = spinning;
+      del.onclick = () => { people.splice(i, 1); save(); render(); };
+      li.append(span, del);
+      return li;
+    }));
+    $("count").textContent = people.length;
+    $("empty").hidden = people.length > 0;
+    $("pick").disabled = spinning || people.length === 0;
+    $("clear").disabled = spinning || people.length === 0;
+  }
+
+  // Fair random index from 0 to n-1: every person has exactly the same chance.
+  function randomIndex(n) {
+    const limit = Math.floor(2 ** 32 / n) * n;
+    const buf = new Uint32Array(1);
+    do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % n;
+  }
+
+  $("addForm").onsubmit = e => {
+    e.preventDefault();
+    const added = $("names").value.split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+    people.push(...added);
+    $("names").value = "";
+    save();
+    render();
+  };
+
+  // Enter adds the names; Shift+Enter starts a new line.
+  $("names").onkeydown = e => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("addForm").requestSubmit(); }
+  };
+
+  $("clear").onclick = () => {
+    if (!confirm("Remove everyone from the list?")) return;
+    people = [];
+    $("result").textContent = "Who will it be?";
+    $("result").className = "";
+    save();
+    render();
+  };
+
+  $("pick").onclick = () => {
+    spinning = true;
+    render();
+    const result = $("result");
+    result.className = "";
+    const winner = randomIndex(people.length);
+    result.textContent = "Spinning…";
+
+    // Work out where the wheel must stop so the winner's slice is under the pointer.
+    const full = 2 * Math.PI;
+    const slice = full / people.length;
+    const stop = -(winner + 0.15 + Math.random() * 0.7) * slice;
+    const from = rotation % full;
+    const distance = 5 * full + (((stop - from) % full) + full) % full;
+    const duration = 4000;
+    let startTime;
+
+    requestAnimationFrame(function spin(now) {
+      startTime ??= now;
+      const t = Math.min((now - startTime) / duration, 1);
+      rotation = from + distance * (1 - (1 - t) ** 4); // fast start, gentle stop
+      drawWheel();
+      if (t < 1) { requestAnimationFrame(spin); return; }
+
+      result.textContent = people[winner];
+      result.className = "winner";
+      const remove = $("removeWinner").checked;
+      if (remove) { people.splice(winner, 1); save(); }
+      spinning = false;
+      render(remove);
+    });
+  };
+
+  render();
+</script>
+</body>
+</html>
